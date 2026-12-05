@@ -1,4 +1,3 @@
-
 namespace FTELMarket;
 
 public class Program
@@ -7,24 +6,31 @@ public class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
-        // Add services to the container.
+        // Autoriser le Front (http://localhost:3000) à appeler l'API (CORS)
+        builder.Services.AddCors(options =>
+        {
+            options.AddPolicy("AllowFront", policy =>
+            {
+                policy.WithOrigins("http://localhost:3000")
+                      .AllowAnyHeader()
+                      .AllowAnyMethod();
+            });
+        });
 
         builder.Services.AddControllers();
-        // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
         builder.Services.AddOpenApi();
 
         var app = builder.Build();
 
-        // Configure the HTTP request pipeline.
         if (app.Environment.IsDevelopment())
         {
             app.MapOpenApi();
         }
 
-        app.UseHttpsRedirection();
+        // Activer la politique CORS avant MapControllers
+        app.UseCors("AllowFront");
 
         app.UseAuthorization();
-
 
         app.MapControllers();
 
