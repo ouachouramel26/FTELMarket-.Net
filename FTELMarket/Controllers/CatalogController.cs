@@ -1,5 +1,8 @@
 using System.ComponentModel.DataAnnotations;
+using FTELMarket.Infrastructure;
+using FTELMarket.Infrastructure.Entities;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace FTELMarket.Controllers;
 
@@ -7,101 +10,97 @@ namespace FTELMarket.Controllers;
 [Route("api")]
 public class CatalogController : ControllerBase
 {
-    private static readonly List<CategoryResponse> Categories =
-    [
-        new CategoryResponse { Id = 1, Name = "PlayStation 5" },
-        new CategoryResponse { Id = 2, Name = "Nintendo Switch" },
-        new CategoryResponse { Id = 3, Name = "Xbox Series X" },
-        new CategoryResponse { Id = 4, Name = "PC" }
-    ];
+    private readonly FtelMarketDbContext _dbContext;
 
-    private static readonly List<ProductResponse> Products =
-    [
-        new ProductResponse
-        {
-            Id = 1,
-            Name = "The Last of Us Part II",
-            Description = "Boîte et notice, disque sans rayure.",
-            Price = 19.9m,
-            Stock = 3,
-            CategoryId = 1,
-            CreatedAt = DateTimeOffset.Parse("2026-09-02T09:15:00Z"),
-            CategoryName = "PlayStation 5"
-        },
-        new ProductResponse
-        {
-            Id = 2,
-            Name = "Gran Turismo 7",
-            Description = null,
-            Price = 29.9m,
-            Stock = 1,
-            CategoryId = 1,
-            CreatedAt = DateTimeOffset.Parse("2026-09-05T14:30:00Z"),
-            CategoryName = "PlayStation 5"
-        },
-        new ProductResponse
-        {
-            Id = 3,
-            Name = "The Legend of Zelda: Tears of the Kingdom",
-            Description = "Cartouche seule.",
-            Price = 39.9m,
-            Stock = 2,
-            CategoryId = 2,
-            CreatedAt = DateTimeOffset.Parse("2026-09-08T10:00:00Z"),
-            CategoryName = "Nintendo Switch"
-        }
-    ];
+    public CatalogController(FtelMarketDbContext dbContext)
+    {
+        _dbContext = dbContext;
+    }
 
     [HttpGet("categories")]
-    public ActionResult<IEnumerable<CategoryResponse>> GetCategories()
+    public async Task<ActionResult<IEnumerable<CategoryResponse>>> GetCategories()
     {
-        return Ok(Categories);
+        var categories = await _dbContext.Categories
+            .OrderBy(c => c.Id)
+            .Select(c => new CategoryResponse
+            {
+                Id = c.Id,
+                Name = c.Name
+            })
+            .ToListAsync();
+
+        return Ok(categories);
     }
 
     [HttpGet("products")]
-    public ActionResult<IEnumerable<ProductResponse>> GetProducts()
+    public async Task<ActionResult<IEnumerable<ProductResponse>>> GetProducts()
     {
-        return Ok(Products);
+        var products = await _dbContext.Products
+            .Include(p => p.Category)
+            .OrderBy(p => p.Id)
+            .Select(p => new ProductResponse
+            {
+                Id = p.Id,
+                Name = p.Name,
+                Description = p.Description,
+                Price = p.Price,
+                Stock = p.Stock,
+                CategoryId = p.CategoryId,
+                CreatedAt = p.CreatedAt,
+                CategoryName = p.Category.Name
+            })
+            .ToListAsync();
+
+        return Ok(products);
     }
 
     [HttpPost("products")]
-    public ActionResult<ProductResponse> CreateProduct([FromBody] ProductUpsertRequest request)
+    public async Task<ActionResult<ProductResponse>> CreateProduct([FromBody] ProductUpsertRequest request)
     {
-        var category = Categories.FirstOrDefault(c => c.Id == request.CategoryId);
+        var category = await _dbContext.Categories.FindAsync(request.CategoryId);
         if (category is null)
         {
             return BadRequest($"La catégorie {request.CategoryId} n'existe pas.");
         }
 
-        var nextId = Products.Count > 0 ? Products.Max(p => p.Id) + 1 : 1;
-
-        var newProduct = new ProductResponse
+        var product = new Product
         {
-            Id = nextId,
             Name = request.Name,
             Description = request.Description,
             Price = request.Price,
             Stock = request.Stock,
             CategoryId = category.Id,
-            CreatedAt = DateTimeOffset.UtcNow,
+            CreatedAt = DateTimeOffset.UtcNow
+        };
+
+        _dbContext.Products.Add(product);
+        await _dbContext.SaveChangesAsync();
+
+        var response = new ProductResponse
+        {
+            Id = product.Id,
+            Name = product.Name,
+            Description = product.Description,
+            Price = product.Price,
+            Stock = product.Stock,
+            CategoryId = category.Id,
+            CreatedAt = product.CreatedAt,
             CategoryName = category.Name
         };
 
-        Products.Add(newProduct);
-
-        return CreatedAtAction(nameof(GetProducts), new { id = newProduct.Id }, newProduct);
+        return CreatedAtAction(nameof(GetProducts), new { id = response.Id }, response);
     }
 
     [HttpPut("products/{id:int}")]
-    public ActionResult<ProductResponse> UpdateProduct(int id, [FromBody] ProductUpsertRequest request)
+    public async Task<ActionResult<ProductResponse>> UpdateProduct(int id, [FromBody] ProductUpsertRequest request)
     {
-        var existingProduct = Products.FirstOrDefault(p => p.Id == id);
+        var existingProduct = await _dbContext.Products.FindAsync(id);
         if (existingProduct is null)
         {
             return NotFound();
         }
 
-        var category = Categories.FirstOrDefault(c => c.Id == request.CategoryId);
+        var category = await _dbContext.Categories.FindAsync(request.CategoryId);
         if (category is null)
         {
             return BadRequest($"La catégorie {request.CategoryId} n'existe pas.");
@@ -112,21 +111,35 @@ public class CatalogController : ControllerBase
         existingProduct.Price = request.Price;
         existingProduct.Stock = request.Stock;
         existingProduct.CategoryId = category.Id;
-        existingProduct.CategoryName = category.Name;
 
-        return Ok(existingProduct);
+        await _dbContext.SaveChangesAsync();
+
+        var response = new ProductResponse
+        {
+            Id = existingProduct.Id,
+            Name = existingProduct.Name,
+            Description = existingProduct.Description,
+            Price = existingProduct.Price,
+            Stock = existingProduct.Stock,
+            CategoryId = category.Id,
+            CreatedAt = existingProduct.CreatedAt,
+            CategoryName = category.Name
+        };
+
+        return Ok(response);
     }
 
     [HttpDelete("products/{id:int}")]
-    public IActionResult DeleteProduct(int id)
+    public async Task<IActionResult> DeleteProduct(int id)
     {
-        var existingProduct = Products.FirstOrDefault(p => p.Id == id);
+        var existingProduct = await _dbContext.Products.FindAsync(id);
         if (existingProduct is null)
         {
             return NotFound();
         }
 
-        Products.Remove(existingProduct);
+        _dbContext.Products.Remove(existingProduct);
+        await _dbContext.SaveChangesAsync();
 
         return NoContent();
     }

@@ -1,3 +1,6 @@
+using FTELMarket.Infrastructure;
+using Microsoft.EntityFrameworkCore;
+
 namespace FTELMarket;
 
 public class Program
@@ -20,6 +23,10 @@ public class Program
         builder.Services.AddControllers();
         builder.Services.AddOpenApi();
 
+        // Enregistrement du DbContext PostgreSQL dans l'injecteur de dépendances
+        builder.Services.AddDbContext<FtelMarketDbContext>(options =>
+            options.UseNpgsql(builder.Configuration.GetConnectionString("FtelMarket")));
+
         var app = builder.Build();
 
         if (app.Environment.IsDevelopment())
@@ -27,7 +34,6 @@ public class Program
             app.MapOpenApi();
         }
 
-        // Activer la politique CORS avant MapControllers
         app.UseCors("AllowFront");
 
         app.UseAuthorization();
