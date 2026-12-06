@@ -70,7 +70,7 @@ public class CatalogController : ControllerBase
             Price = request.Price,
             Stock = request.Stock,
             CategoryId = category.Id,
-            CreatedAt = DateTimeOffset.UtcNow
+            CreatedAt = DateTime.UtcNow
         };
 
         _dbContext.Products.Add(product);

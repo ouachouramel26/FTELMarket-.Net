@@ -1,4 +1,5 @@
 using FTELMarket.Infrastructure;
+using FTELMarket.Performance;
 using FTELMarket.Services;
 using FTELMarket.Settings;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace FTELMarket;
 
 public class Program
 {
-    public static void Main(string[] args)
+    public static async Task Main(string[] args)
     {
         Log.Logger = new LoggerConfiguration()
             .MinimumLevel.Information()
@@ -61,11 +62,43 @@ public class Program
             builder.Services.AddControllers();
             builder.Services.AddOpenApi();
 
-            // Enregistrement du DbContext PostgreSQL dans l'injecteur de dépendances
-            builder.Services.AddDbContext<FtelMarketDbContext>(options =>
-                options.UseNpgsql(builder.Configuration.GetConnectionString("FtelMarket")));
+            // Instrumentation & DbContext PostgreSQL (Section 4.1 & Section 7 TP3)
+            builder.Services.AddScoped<SqlQueryCounter>();
+            builder.Services.AddScoped<QueryCounterInterceptor>();
+
+            builder.Services.AddDbContext<FtelMarketDbContext>(
+                (serviceProvider, options) =>
+                {
+                    options
+                        .UseNpgsql(builder.Configuration.GetConnectionString("FtelMarket"))
+                        .UseLazyLoadingProxies()
+                        .AddInterceptors(serviceProvider.GetRequiredService<QueryCounterInterceptor>());
+
+                    if (builder.Environment.IsDevelopment())
+                    {
+                        options
+                            .LogTo(
+                                Console.WriteLine,
+                                [DbLoggerCategory.Database.Command.Name],
+                                LogLevel.Information
+                            )
+                            .EnableSensitiveDataLogging();
+                    }
+                }
+            );
+
+            builder.Services.AddScoped<DataSeeder>();
+            builder.Services.AddScoped<LabBench>();
 
             var app = builder.Build();
+
+            // Migration automatique et peuplement des 860 000 lignes au premier démarrage
+            using (var scope = app.Services.CreateScope())
+            {
+                var context = scope.ServiceProvider.GetRequiredService<FtelMarketDbContext>();
+                await context.Database.MigrateAsync();
+                await new DataSeeder(context).SeedAsync();
+            }
 
             if (app.Environment.IsDevelopment())
             {
@@ -78,15 +111,15 @@ public class Program
 
             app.MapControllers();
 
-            app.Run();
+            await app.RunAsync();
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not HostAbortedException)
         {
             Log.Fatal(ex, "L'application s'est arrêtée de manière inattendue.");
         }
         finally
         {
-            Log.CloseAndFlush();
+            await Log.CloseAndFlushAsync();
         }
     }
 }

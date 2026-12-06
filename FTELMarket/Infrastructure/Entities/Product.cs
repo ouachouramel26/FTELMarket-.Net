@@ -9,9 +9,17 @@ public class Product
     public string? Description { get; set; }
     public decimal Price { get; set; }
     public int Stock { get; set; }
-    public DateTimeOffset CreatedAt { get; set; }
-    public DateTimeOffset? UpdatedAt { get; set; }
+
     public int CategoryId { get; set; }
-    public Category Category { get; set; } = null!;
-    public ICollection<OrderLine> OrderLines { get; set; } = new List<OrderLine>();
+    public virtual Category? Category { get; set; }
+
+    public int? SellerId { get; set; }
+    public virtual Seller? Seller { get; set; }
+
+    public virtual ICollection<Review> Reviews { get; set; } = new List<Review>();
+    public virtual ICollection<OrderLine> OrderLines { get; set; } = new List<OrderLine>();
+
+    public DateTime CreatedAt { get; set; }
+    public DateTimeOffset? UpdatedAt { get; set; }
+    public bool EstEnPromo => Stock < 10;
 }

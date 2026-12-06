@@ -173,7 +173,7 @@ public class FlakyService(
                     Price = ext.Price,
                     Stock = ext.Stock,
                     CategoryId = catId,
-                    CreatedAt = now,
+                    CreatedAt = now.UtcDateTime,
                     UpdatedAt = now
                 });
                 created++;
